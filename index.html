@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clean the Planet</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- PAGE 1 : ACCUEIL -->
+<section id="home" class="screen on">
+  <div class="hero">
+    <h1>CLEAN THE<br><span>PLANET</span></h1>
+    <p>Un casse-briques pour comprendre ce que nos gestes font à notre planète.</p>
+    <button class="btn" id="btnPlay">▶ Jouer</button>
+    <button class="btn ghost" id="btnHow">📖 Comment jouer ?</button>
+  </div>
+  <div class="earth"></div>
+</section>
+
+<!-- PAGE 2 : COMMENT JOUER -->
+<section id="how" class="screen">
+  <div class="card">
+    <h2>Comment jouer ?</h2>
+    <ul class="rules">
+      <li><b>🏓</b> Déplace la raquette</li>
+      <li><b>⚪</b> Fais rebondir la balle</li>
+      <li><b>🧱</b> Détruis toutes les briques</li>
+      <li><b>❤️</b> Tu as 5 vies : ne laisse pas tomber la balle</li>
+    </ul>
+    <div class="keys">
+      <span>⌨️ Flèches ← →</span><span>🖱️ Souris</span><span>👆 Tactile</span>
+    </div>
+    <p class="small">Espace, clic ou toucher : lancer la balle.</p>
+    <button class="btn" id="btnStart">Commencer la partie</button>
+  </div>
+</section>
+
+<!-- JEU (niveaux 1 à 4 + mur) -->
+<section id="game" class="screen">
+  <div class="hud">
+    <span id="hLevel">Niveau 1</span>
+    <span id="hLives"></span>
+    <div class="gauge"><i id="hBar"></i></div>
+    <button id="hPause" class="round">⏸</button>
+  </div>
+  <canvas id="cv" width="960" height="560"></canvas>
+  <div id="ov" class="overlay"></div>
+</section>
+
+<!-- PAGE VIDEO -->
+<section id="video" class="screen">
+  <div class="card wide">
+    <h2>Les dangers de la pollution</h2>
+    <p>Regarde ce que deviennent nos déchets, et ce qu'ils font aux animaux et aux océans.</p>
+    <!-- EMPLACEMENT VIDEO : remplace le bloc .slot par un <iframe> YouTube
+         ou une balise <video src="ta-video.mp4" controls></video> -->
+    <div class="slot">🎬 Vidéo à intégrer ici</div>
+    <button class="btn" id="btnVideoNext">Continuer</button>
+  </div>
+</section>
+
+<!-- REVELATION FINALE -->
+<section id="final" class="screen">
+  <canvas id="c3d"></canvas>
+  <div class="finalText">
+    <h2>La Terre de demain dépend de nos actions d'aujourd'hui.</h2>
+    <p>Protégeons-la ensemble !</p>
+    <button class="btn" id="btnReplay">🔄 Rejouer</button>
+    <button class="btn ghost" id="btnHome">🏠 Accueil</button>
+  </div>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="planet3d.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

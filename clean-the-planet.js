@@ -1,12 +1,415 @@
-// CLEAN THE PLANET - moteur de casse-briques réutilisable (4 niveaux + mur final)
-const $=s=>document.querySelector(s);
-const cv=$('#cv'),ctx=cv.getContext('2d'),W=960,H=560;
-const DPR=Math.min(2,window.devicePixelRatio||1);
-cv.width=W*DPR;cv.height=H*DPR;                      // rendu net sur écrans HiDPI
-const screens=['home','how','game','video','final'];
-function show(id){screens.forEach(s=>$('#'+s).classList.toggle('on',s===id));
-  id==='final'?Planet3D.start($('#c3d')):Planet3D.stop();}
+/*!
+ * CLEAN THE PLANET — script autonome du jeu (v2)
+ * -------------------------------------------------------------------------
+ * Un seul fichier : il apporte ses styles, ses écrans, ses sons et sa
+ * planète 3D. Rien d'autre à copier.
+ *
+ * UTILISATION MINIMALE
+ *   <div id="jeu" style="width:100%;height:100vh"></div>
+ *   <script src="clean-the-planet.js"></script>
+ *   <script>CleanThePlanet.mount('#jeu');</script>
+ *
+ * OPTIONS (toutes facultatives)
+ *   CleanThePlanet.mount('#jeu', {
+ *     video: 'https://www.youtube.com/watch?v=XXXX',  // remplace VIDEO_URL
+ *     onLevelComplete(info){ ... },                    // voir DEFI_PRINCIPAL
+ *     onGameComplete(result){ ... }
+ *   });
+ *
+ * Le jeu occupe 100 % de son conteneur : donne une taille au conteneur.
+ * Tous les styles sont préfixés par « .ctp » : ils ne touchent pas la page hôte.
+ */
+(function(){
+'use strict';
 
+/* ====================================================================
+   1. RÉGLAGE RAPIDE : LA VIDÉO
+   --------------------------------------------------------------------
+   Laisse "" tant que la vidéo n'est pas prête : un emplacement animé
+   s'affiche à la place. Quand elle est prête, colle son lien ici :
+     - lien YouTube :  "https://www.youtube.com/watch?v=XXXXXXXXXXX"
+     - fichier vidéo : "videos/pollution.mp4"
+   ==================================================================== */
+const VIDEO_URL = "";
+
+/* ====================================================================
+   2. POINT D'INTÉGRATION — DÉFI PRINCIPAL  (vide pour l'instant)
+   --------------------------------------------------------------------
+   Ces fonctions sont appelées automatiquement par le jeu. Elles ne font
+   rien aujourd'hui : c'est ici (ou via les options de mount) que le
+   défi principal viendra se brancher plus tard.
+
+   onLevelComplete(info)   → à la fin de chaque niveau réussi
+       info = { level: 1..5, name: "Niveau 1", livesLeft: 0..5 }
+
+   onGameComplete(result)  → quand le dernier mur est cassé et que
+                             la planète est révélée (fin du jeu)
+       result = { completed: true, durationSeconds: 312 }
+
+   Le jeu émet aussi deux événements DOM sur son conteneur, pour ceux
+   qui préfèrent écouter : "ctp:levelcomplete" et "ctp:complete"
+   (les données sont dans event.detail).
+   ==================================================================== */
+const DEFI_PRINCIPAL = {
+  onLevelComplete(info){
+    // À compléter plus tard (ex. : débloquer une étape du défi principal).
+  },
+  onGameComplete(result){
+    // À compléter plus tard (ex. : valider le défi, afficher un code, passer à la suite).
+  }
+};
+
+/* ====================================================================
+   3. RESSOURCES EXTERNES (facultatives : le jeu marche sans elles)
+   ==================================================================== */
+const THREE_URL='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
+const FONTS_URL='https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;700;800;900&display=swap';
+let threeReady=null;
+function loadThree(){
+  if(window.THREE)return Promise.resolve(true);
+  if(!threeReady)threeReady=new Promise(res=>{const s=document.createElement('script');s.src=THREE_URL;s.async=true;
+    s.onload=()=>res(!!window.THREE);s.onerror=()=>res(false);document.head.appendChild(s);});
+  return threeReady;
+}
+function injectOnce(id,make){if(!document.getElementById(id)){const el=make();el.id=id;document.head.appendChild(el);}}
+
+/* ====================================================================
+   STYLES (injectés automatiquement, tous préfixés par .ctp)
+   ==================================================================== */
+const CSS=`
+.ctp{position:relative;width:100%;height:100%;overflow:hidden;container-type:size;isolation:isolate}
+.ctp{font-family:'Nunito',system-ui,sans-serif;color:var(--ink);font-size:16px;line-height:normal;text-align:left;
+ background:radial-gradient(1200px 700px at 80% -10%,#0f4a5c 0,transparent 60%),
+            radial-gradient(900px 600px at -10% 110%,#0e4a35 0,transparent 60%),
+            linear-gradient(160deg,#061a2b,#04101b 60%,#03101a)}
+.ctp{--night:#051320;--deep:#0a2436;--leaf:#3ddc84;--leaf-d:#17a35e;--leaf-dd:#0d6b3c;
+ --aqua:#4cc9f0;--sun:#ffd166;--ink:#eaf7f0;--muted:#a9c6bb;
+ --glass:rgba(255,255,255,.07);--line:rgba(255,255,255,.14);
+ --disp:'Fredoka','Nunito',system-ui,sans-serif;}
+.ctp,.ctp *{box-sizing:border-box;margin:0}
+.ctp::before,.ctp::after{content:'';position:absolute;pointer-events:none;border-radius:50%;filter:blur(70px);opacity:.45;z-index:0}
+.ctp::before{width:55vw;height:40vw;left:-10vw;top:-12vw;background:radial-gradient(#2ee59d,transparent 65%);animation:ctp-drift 18s ease-in-out infinite alternate}
+.ctp::after{width:50vw;height:40vw;right:-12vw;bottom:-14vw;background:radial-gradient(#2fa8ff,transparent 65%);animation:ctp-drift 22s ease-in-out infinite alternate-reverse}
+@keyframes ctp-drift{to{transform:translate(8vw,6vw) scale(1.15)}}
+.ctp .stars{position:absolute;inset:0;pointer-events:none;z-index:0;
+ background-image:radial-gradient(1.5px 1.5px at 12% 22%,#fff9,transparent),radial-gradient(1px 1px at 32% 72%,#fff8,transparent),
+ radial-gradient(1.5px 1.5px at 68% 18%,#fffa,transparent),radial-gradient(1px 1px at 84% 64%,#fff7,transparent),
+ radial-gradient(1px 1px at 48% 42%,#fff6,transparent),radial-gradient(1.5px 1.5px at 92% 32%,#fff8,transparent),
+ radial-gradient(1px 1px at 22% 88%,#fff6,transparent),radial-gradient(1px 1px at 58% 92%,#fff7,transparent);
+ animation:ctp-twinkle 6s ease-in-out infinite alternate}
+@keyframes ctp-twinkle{from{opacity:.5}to{opacity:1}}
+.ctp .screen{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;z-index:1;
+ opacity:0;visibility:hidden;transform:scale(1.03);transition:opacity .55s ease,transform .7s cubic-bezier(.2,.8,.2,1),visibility 0s .55s}
+.ctp .screen.on{opacity:1;visibility:visible;transform:none;transition:opacity .55s ease,transform .7s cubic-bezier(.2,.8,.2,1)}
+.ctp .screen.on .card,.ctp .screen.on .hero{animation:ctp-rise .8s cubic-bezier(.2,.8,.2,1) both}
+@keyframes ctp-rise{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+.ctp .btn{position:relative;overflow:hidden;font:600 1.12rem var(--disp);letter-spacing:.3px;border:0;border-radius:999px;padding:14px 34px;margin:6px;cursor:pointer;color:#04230f;
+ background:linear-gradient(180deg,#6ff2a6,var(--leaf) 45%,var(--leaf-d));
+ box-shadow:0 1px 0 #ffffff80 inset,0 -3px 0 #0b6b3a inset,0 10px 28px -6px #3ddc8499,0 2px 6px #0006;
+ transition:transform .18s cubic-bezier(.2,.8,.2,1),box-shadow .2s,filter .2s}
+.ctp .btn::after{content:'';position:absolute;top:0;left:-60%;width:40%;height:100%;transform:skewX(-20deg);
+ background:linear-gradient(90deg,transparent,#ffffff8c,transparent);transition:left .6s}
+.ctp .btn:hover{transform:translateY(-2px);filter:brightness(1.06);box-shadow:0 1px 0 #ffffff80 inset,0 -3px 0 #0b6b3a inset,0 16px 34px -6px #3ddc84bb,0 2px 6px #0006}
+.ctp .btn:hover::after{left:130%}
+.ctp .btn:active{transform:translateY(1px) scale(.98)}
+.ctp .btn:focus-visible,.ctp .round:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
+.ctp .btn.ghost{color:var(--ink);background:var(--glass);box-shadow:0 0 0 1.5px var(--line) inset,0 8px 22px -8px #0008;backdrop-filter:blur(6px)}
+.ctp .btn.ghost:hover{box-shadow:0 0 0 1.5px var(--leaf) inset,0 12px 26px -8px #3ddc8466}
+.ctp .round{border:0;border-radius:50%;width:42px;height:42px;font-size:1rem;cursor:pointer;color:var(--ink);
+ background:var(--glass);box-shadow:0 0 0 1.5px var(--line) inset;backdrop-filter:blur(6px);transition:transform .15s,box-shadow .2s}
+.ctp .round:hover{transform:scale(1.08);box-shadow:0 0 0 1.5px var(--leaf) inset}
+.ctp .mute{position:absolute;top:16px;right:16px;z-index:20}
+.ctp #home{gap:6vw;flex-wrap:wrap}
+.ctp .hero{max-width:480px;position:relative}
+.ctp .tag{display:inline-block;font:600 .8rem var(--disp);letter-spacing:2px;text-transform:uppercase;color:var(--leaf);
+ padding:6px 14px;border-radius:99px;background:#3ddc841a;box-shadow:0 0 0 1px #3ddc8455 inset;margin-bottom:16px}
+.ctp .hero h1{font:700 clamp(3rem,7.5vw,5.4rem)/.92 var(--disp);color:#fff;letter-spacing:-1px;text-shadow:0 6px 30px #0008}
+.ctp .hero h1 span{background:linear-gradient(90deg,#6ff2a6,#4cc9f0,#6ff2a6);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none;filter:drop-shadow(0 4px 18px #3ddc8455);animation:ctp-shine 6s linear infinite}
+@keyframes ctp-shine{to{background-position:-200% 0}}
+.ctp .hero p{margin:20px 0 26px;font-size:1.15rem;font-weight:700;color:var(--muted);line-height:1.5}
+.ctp .earthWrap{position:relative;width:min(60vw,420px);aspect-ratio:1;display:grid;place-items:center}
+.ctp .earthWrap::before{content:'';position:absolute;inset:-14%;border-radius:50%;border:1px dashed #ffffff26;animation:ctp-orbit 40s linear infinite}
+.ctp .orbiter{position:absolute;inset:-14%;border-radius:50%;animation:ctp-orbit 16s linear infinite;pointer-events:none}
+.ctp .orbiter::before{content:'🌱';position:absolute;top:-16px;left:calc(50% - 16px);font-size:1.6rem;filter:drop-shadow(0 0 8px #3ddc84)}
+@keyframes ctp-orbit{to{transform:rotate(360deg)}}
+.ctp .earth{width:100%;aspect-ratio:1;border-radius:50%;position:relative;
+ background:
+  radial-gradient(circle at 32% 30%,#fff5 0,#fff0 25%),
+  radial-gradient(ellipse 10% 15% at 25% 35%,#5fc15a 98%,#0000),
+  radial-gradient(ellipse 8% 20% at 40% 70%,#4aa84c 98%,#0000),
+  radial-gradient(ellipse 12% 12% at 70% 30%,#6bc95e 98%,#0000),
+  radial-gradient(ellipse 7% 17% at 80% 65%,#4aa84c 98%,#0000),
+  radial-gradient(ellipse 6% 9% at 58% 52%,#8fd36b 98%,#0000),
+  radial-gradient(circle at 50% 50%,#2fa6ec,#1c6fc0);
+ background-size:100% 100%,200% 100%,200% 100%,200% 100%,200% 100%,200% 100%,100% 100%;
+ box-shadow:inset -46px -34px 80px #031a4acc,inset 10px 8px 30px #ffffff30,0 0 0 2px #7cd0ff33,0 0 70px #4cc9f088,0 0 140px #3ddc8433;
+ --spin:28s}
+.ctp .earth{animation:ctp-spin var(--ctp-spin) linear infinite,ctp-float 6s ease-in-out infinite}
+.ctp .earth::after{content:'';position:absolute;inset:0;border-radius:50%;opacity:.55;   
+ background:radial-gradient(ellipse 9% 4% at 30% 25%,#fff 60%,#0000),radial-gradient(ellipse 11% 3% at 65% 58%,#fff 60%,#0000),
+  radial-gradient(ellipse 7% 3% at 45% 80%,#fff 60%,#0000),radial-gradient(ellipse 8% 3% at 80% 40%,#fff 60%,#0000);
+ background-size:200% 100%;animation:ctp-clouds 40s linear infinite}
+@keyframes ctp-spin{to{background-position:0 0,-200% 0,-200% 0,-200% 0,-200% 0,-200% 0,0 0}}
+@keyframes ctp-clouds{to{background-position:-200% 0}}
+@keyframes ctp-float{50%{translate:0 -12px}}
+.ctp .card{position:relative;background:linear-gradient(180deg,#ffffff14,#ffffff08);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+ border-radius:28px;padding:36px 42px;max-width:580px;text-align:center;
+ box-shadow:0 0 0 1px var(--line) inset,0 30px 80px -20px #000c}
+.ctp .card.wide{max-width:800px;width:100%}
+.ctp .card h2{font:700 2.1rem var(--disp);margin-bottom:14px;color:#fff}
+.ctp .card>p{color:var(--muted);font-weight:700;line-height:1.5}
+.ctp .rules{list-style:none;padding:0;text-align:left;margin:16px 0;display:grid;gap:10px}
+.ctp .rules li{display:flex;align-items:center;gap:14px;padding:10px 14px;border-radius:16px;background:#ffffff0a;box-shadow:0 0 0 1px #ffffff12 inset;font-weight:700;font-size:1.08rem}
+.ctp .rules b{display:grid;place-items:center;flex:none;width:42px;height:42px;border-radius:12px;background:linear-gradient(135deg,#3ddc8433,#4cc9f033);font-size:1.3rem}
+.ctp .keys{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:14px 0}
+.ctp .keys span{background:#ffffff0f;box-shadow:0 0 0 1px #ffffff1f inset;border-radius:12px;padding:8px 14px;font-weight:700}
+.ctp .small{font-size:.92rem;margin-bottom:12px;color:var(--muted)}
+.ctp .slot{margin:20px 0;aspect-ratio:16/9;border-radius:20px;background:#0a2030;color:#cfe;display:grid;place-items:center;font-weight:700;font-size:1.2rem;overflow:hidden;box-shadow:0 0 0 1px var(--line) inset,0 20px 50px -20px #000}
+.ctp .slot iframe,.ctp .slot video{width:100%;height:100%;border:0;border-radius:20px;display:block}
+.ctp .vph{position:relative;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;overflow:hidden;
+ background:linear-gradient(120deg,#063a5c,#0a5a6e,#0b3d4f,#0e5a46);background-size:300% 300%;animation:ctp-ocean 14s ease-in-out infinite}
+.ctp .vph::before{content:'';position:absolute;inset:-50%;background:repeating-linear-gradient(100deg,transparent 0 60px,#ffffff0d 60px 90px);animation:ctp-rays 18s linear infinite}
+.ctp .vph::after{content:'';position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,#ffffff14 50%,transparent 70%);background-size:250% 100%;animation:ctp-shimmer 4s ease-in-out infinite}
+.ctp .vph b{position:relative;z-index:1;font:600 clamp(1.1rem,2.6vw,1.6rem) var(--disp);color:#fff}
+.ctp .vph small{position:relative;z-index:1;font-weight:700;color:var(--muted);letter-spacing:1px;text-transform:uppercase;font-size:.78rem}
+.ctp .vph-play{position:relative;z-index:1;width:84px;height:84px;border-radius:50%;display:grid;place-items:center;margin-bottom:6px;
+ background:linear-gradient(180deg,#ffffff30,#ffffff10);box-shadow:0 0 0 1.5px #ffffff55 inset,0 10px 30px #0006;backdrop-filter:blur(6px)}
+.ctp .vph-play span{font-size:1.9rem;color:#fff;margin-left:6px}
+.ctp .vph-play::before,.ctp .vph-play::after{content:'';position:absolute;inset:0;border-radius:50%;border:2px solid #3ddc84aa;animation:ctp-ring 2.4s ease-out infinite}
+.ctp .vph-play::after{animation-delay:1.2s}
+.ctp .vb{position:absolute;bottom:-20px;width:12px;height:12px;border-radius:50%;border:1.5px solid #ffffff70;animation:ctp-bubble 7s linear infinite}
+.ctp .b1{left:14%}
+.ctp .b2{left:36%;width:8px;height:8px;animation-delay:2s;animation-duration:9s}
+.ctp .b3{left:68%;animation-delay:4s}
+.ctp .b4{left:86%;width:18px;height:18px;animation-delay:1s;animation-duration:10s}
+@keyframes ctp-ocean{50%{background-position:100% 50%}}
+@keyframes ctp-rays{to{transform:translateX(90px)}}
+@keyframes ctp-shimmer{0%{background-position:150% 0}100%{background-position:-50% 0}}
+@keyframes ctp-ring{from{transform:scale(1);opacity:1}to{transform:scale(1.7);opacity:0}}
+@keyframes ctp-bubble{from{transform:translateY(0)}to{transform:translateY(-520px) translateX(20px)}}
+.ctp #game{flex-direction:column;gap:12px}
+.ctp .hud{width:min(960px,96vw);display:flex;align-items:center;gap:16px;color:#fff;font-weight:900;
+ padding:8px 10px 8px 8px;border-radius:999px;background:#ffffff0d;box-shadow:0 0 0 1px var(--line) inset;backdrop-filter:blur(10px)}
+.ctp #hLevel{font:600 1rem var(--disp);background:linear-gradient(180deg,var(--leaf),var(--leaf-d));color:#04230f;padding:8px 18px;border-radius:99px;white-space:nowrap;box-shadow:0 4px 14px -4px #3ddc8499}
+.ctp #hLives{display:flex;align-items:center;white-space:nowrap}
+.ctp .gauge{flex:1;height:14px;background:#00000055;border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px #ffffff1a inset}
+.ctp .gauge i{position:relative;display:block;height:100%;width:0;border-radius:10px;background:linear-gradient(90deg,#4cc9f0,#3ddc84 60%,#b5f56a);
+ box-shadow:0 0 12px #3ddc84aa;transition:width .45s cubic-bezier(.2,.8,.2,1);overflow:hidden}
+.ctp .gauge i::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,#ffffff80,transparent);background-size:60px 100%;background-repeat:no-repeat;animation:ctp-sweep 1.8s linear infinite}
+@keyframes ctp-sweep{from{background-position:-60px 0}to{background-position:calc(100% + 60px) 0}}
+.ctp #cv{width:min(960px,96vw,calc((100cqh - 110px)*960/560));aspect-ratio:960/560;border-radius:22px;touch-action:none;cursor:none;
+ box-shadow:0 0 0 1px #ffffff1f,0 0 0 6px #ffffff08,0 30px 80px -10px #000d,0 0 120px -30px #3ddc8466}
+.ctp .hud{width:min(960px,96vw,calc((100cqh - 110px)*960/560))}
+.ctp .overlay{position:absolute;inset:0;display:flex;opacity:0;visibility:hidden;transition:opacity .35s,visibility 0s .35s;align-items:center;justify-content:center;flex-direction:column;text-align:center;color:#fff;
+ background:radial-gradient(circle at 50% 45%,#0a2a3acc,#020a12ee);backdrop-filter:blur(4px);padding:20px;z-index:3}
+.ctp .overlay.on{opacity:1;visibility:visible;transition:opacity .35s}
+.ctp .overlay.on .ovIn>*{animation:ctp-rise .6s cubic-bezier(.2,.8,.2,1) both}
+.ctp .overlay.on .ovIn>*:nth-child(2){animation-delay:.1s}
+.ctp .overlay.on .ovIn>*:nth-child(3){animation-delay:.2s}
+.ctp .overlay.on .ovIn>*:nth-child(4){animation-delay:.3s}
+.ctp .ovIn{display:flex;flex-direction:column;align-items:center;max-width:600px}
+.ctp .overlay h2{font:700 clamp(2rem,5vw,3rem) var(--disp);margin-bottom:10px;text-shadow:0 4px 24px #000a}
+.ctp .overlay p{max-width:540px;margin-bottom:16px;font-size:1.15rem;font-weight:700;color:#d6ece2;line-height:1.5}
+.ctp .fact{display:flex;flex-direction:column;gap:4px;text-align:left;max-width:520px;margin:2px 0 18px;padding:14px 18px;border-radius:16px;
+ background:linear-gradient(135deg,#3ddc8422,#4cc9f018);box-shadow:0 0 0 1px #3ddc8455 inset;font-weight:700;line-height:1.45;color:#e4f7ec;text-shadow:none}
+.ctp .fact b{font:600 .85rem var(--disp);letter-spacing:1px;text-transform:uppercase;color:var(--leaf)}
+.ctp .finalText .fact{font-size:1rem}
+.ctp #hEarth{width:38px;height:38px;flex:none;border-radius:50%;transition:filter .4s}
+.ctp #hEarth.heal{animation:ctp-heal .6s cubic-bezier(.2,.8,.2,1)}
+@keyframes ctp-heal{40%{transform:scale(1.25)}}
+.ctp .hrt{display:inline-block;width:20px;height:18px;margin-right:4px;background:linear-gradient(180deg,#ff8fa3,#ff3d5e 60%,#d81e45);
+ clip-path:path('M10 18 1.5 9.5C-1 7 0 2 4.5 1.2 7 .8 9 2.5 10 4c1-1.5 3-3.2 5.5-2.8C20 2 21 7 18.5 9.5Z');filter:drop-shadow(0 0 4px #ff3d5e);animation:ctp-beat 1.6s ease-in-out infinite}
+.ctp .hrt:nth-child(2){animation-delay:.1s}
+.ctp .hrt:nth-child(3){animation-delay:.2s}
+.ctp .hrt:nth-child(4){animation-delay:.3s}
+.ctp .hrt:nth-child(5){animation-delay:.4s}
+.ctp .hrt.off{background:#ffffff26;filter:none;animation:none}
+.ctp #hLives.hit{animation:ctp-hit .5s}
+@keyframes ctp-beat{0%,70%,100%{transform:scale(1)}80%{transform:scale(1.18)}}
+@keyframes ctp-hit{20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}}
+.ctp #final{background:radial-gradient(circle at 70% 50%,#0b2a4a,#020814 70%);padding:0}
+.ctp .finalEarth{display:none;position:absolute;width:min(42cqw,520px);right:8%;top:calc(50% - min(21cqw,260px))}
+.ctp #final.no3d .finalEarth{display:block}
+.ctp #final.no3d #c3d{display:none}
+.ctp #c3d{position:absolute;inset:0;width:100%;height:100%}
+.ctp .finalText{position:absolute;left:6vw;top:50%;transform:translateY(-50%);max-width:460px;color:#fff;text-shadow:0 2px 16px #000}
+.ctp .finalText h2{font:700 clamp(1.8rem,3.4vw,2.6rem)/1.15 var(--disp);margin-bottom:12px}
+.ctp .finalText p{font-size:1.3rem;font-weight:800;margin-bottom:18px;color:var(--leaf)}
+.ctp #final.on .finalText>*{animation:ctp-rise 1s cubic-bezier(.2,.8,.2,1) both}
+.ctp #final.on .finalText>*:nth-child(2){animation-delay:.25s}
+.ctp #final.on .finalText>*:nth-child(n+3){animation-delay:.5s}
+.ctp #final.on{animation:ctp-flash 2s ease-out}
+@keyframes ctp-flash{from{filter:brightness(6)}to{filter:none}}
+@media(max-width:700px){.ctp .finalText{top:auto;bottom:6vh;transform:none;left:5vw;right:5vw}
+.ctp .card{padding:26px 22px}
+.ctp .hud{gap:8px}}
+@media(prefers-reduced-motion:reduce){.ctp,.ctp *,.ctp *::before,.ctp *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+@container (max-width:620px){
+ .ctp .hud{gap:8px;padding:6px}
+ .ctp #hLevel{font-size:.8rem;padding:6px 10px}
+ .ctp #hLives{zoom:.7}
+ .ctp #hEarth{width:28px;height:28px}
+ .ctp .gauge{min-width:40px}
+ .ctp .finalText{bottom:4cqh}
+}
+`;
+
+/* ====================================================================
+   ÉCRANS (HTML injecté dans le conteneur)
+   ==================================================================== */
+const HTML=`
+<div class="stars"></div>
+<button id="btnMute" class="round mute" aria-label="Son">🔊</button>
+
+<!-- PAGE 1 : ACCUEIL -->
+<section id="home" class="screen on">
+  <div class="hero">
+    <span class="tag">🌍 Jeu éducatif</span>
+    <h1>CLEAN THE<br><span>PLANET</span></h1>
+    <p>Un casse-briques pour comprendre ce que nos gestes font à notre planète.</p>
+    <button class="btn" id="btnPlay">▶ Jouer</button>
+    <button class="btn ghost" id="btnHow">📖 Comment jouer ?</button>
+  </div>
+  <div class="earthWrap"><div class="orbiter"></div><div class="earth"></div></div>
+</section>
+
+<!-- PAGE 2 : COMMENT JOUER -->
+<section id="how" class="screen">
+  <div class="card">
+    <h2>Comment jouer ?</h2>
+    <ul class="rules">
+      <li><b>🏓</b> Déplace la raquette</li>
+      <li><b>⚪</b> Fais rebondir la balle</li>
+      <li><b>🧱</b> Détruis toutes les briques</li>
+      <li><b>❤️</b> Tu as 5 vies : ne laisse pas tomber la balle</li>
+    </ul>
+    <div class="keys">
+      <span>⌨️ Flèches ← →</span><span>🖱️ Souris</span><span>👆 Tactile</span>
+    </div>
+    <p class="small">Espace, clic ou toucher : lancer la balle.</p>
+    <button class="btn" id="btnStart">Commencer la partie</button>
+  </div>
+</section>
+
+<!-- JEU (niveaux 1 à 4 + mur) -->
+<section id="game" class="screen">
+  <div class="hud">
+    <span id="hLevel">Niveau 1</span>
+    <span id="hLives"></span>
+    <canvas id="hEarth" width="38" height="38" aria-label="État de la planète"></canvas>
+    <div class="gauge"><i id="hBar"></i></div>
+    <button id="hPause" class="round" aria-label="Pause">⏸</button>
+  </div>
+  <canvas id="cv" width="960" height="560"></canvas>
+  <div id="ov" class="overlay"></div>
+</section>
+
+<!-- PAGE VIDEO -->
+<section id="video" class="screen">
+  <div class="card wide">
+    <h2>Les dangers de la pollution</h2>
+    <p>Regarde ce que deviennent nos déchets, et ce qu'ils font aux animaux et aux océans.</p>
+    <!-- EMPLACEMENT VIDÉO : rempli automatiquement (voir VIDEO_URL en haut du script) -->
+    <div class="slot" id="videoSlot">
+      <div class="vph">
+        <i class="vb b1"></i><i class="vb b2"></i><i class="vb b3"></i><i class="vb b4"></i>
+        <div class="vph-play"><span>▶</span></div>
+        <b>Vidéo bientôt disponible</b>
+        <small>Les dangers de la pollution</small>
+      </div>
+    </div>
+    <button class="btn" id="btnVideoNext">Continuer</button>
+  </div>
+</section>
+
+<!-- REVELATION FINALE -->
+<section id="final" class="screen">
+  <canvas id="c3d"></canvas>
+  <div class="earth finalEarth" aria-hidden="true"></div>
+  <div class="finalText">
+    <h2>La Terre de demain dépend de nos actions d'aujourd'hui.</h2>
+    <p>Protégeons-la ensemble !</p>
+    <div class="fact"><b>🌱 Le savais-tu ?</b><span>Le meilleur déchet est celui qu'on ne produit pas : réduire, réutiliser, puis recycler.</span></div>
+    <button class="btn" id="btnReplay">🔄 Rejouer</button>
+    <button class="btn ghost" id="btnHome">🏠 Accueil</button>
+  </div>
+</section>
+`;
+
+/* ====================================================================
+   PLANÈTE 3D FINALE (Three.js, chargé à la demande)
+   ==================================================================== */
+// Scène 3D indépendante : la planète finale (Three.js)
+const Planet3D=(()=>{
+  let renderer,scene,cam,earth,clouds,raf=0,running=false,canvas;
+  let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+
+  function earthTexture(){
+    const c=document.createElement('canvas');c.width=1024;c.height=512;const x=c.getContext('2d');
+    let g=x.createLinearGradient(0,0,0,512);g.addColorStop(0,'#1c6fc0');g.addColorStop(.5,'#2a9be0');g.addColorStop(1,'#1c6fc0');
+    x.fillStyle=g;x.fillRect(0,0,1024,512);
+    // continents : amas de cercles
+    for(let k=0;k<9;k++){
+      const cx=rnd()*1024,cy=110+rnd()*290;
+      for(let i=0;i<70;i++){
+        const a=rnd()*6.28,d=rnd()*90,r=14+rnd()*30;
+        const px=cx+Math.cos(a)*d*1.5,py=cy+Math.sin(a)*d*.8;
+        x.fillStyle=['#2f8f3a','#3da34a','#4fb35a','#5b8f3a'][i%4];
+        x.beginPath();x.arc(px,py,r,0,7);x.fill();
+        if(i%9===0){x.fillStyle='#8a7d5a';x.beginPath();x.arc(px,py,r*.5,0,7);x.fill();} // montagnes
+      }
+    }
+    x.fillStyle='#f4fbff';x.fillRect(0,0,1024,26);x.fillRect(0,486,1024,26); // glaciers
+    const t=new THREE.CanvasTexture(c);t.wrapS=THREE.RepeatWrapping;return t;
+  }
+  function cloudTexture(){
+    const c=document.createElement('canvas');c.width=1024;c.height=512;const x=c.getContext('2d');
+    for(let i=0;i<120;i++){x.fillStyle='rgba(255,255,255,'+(.15+rnd()*.3)+')';
+      x.beginPath();x.ellipse(rnd()*1024,40+rnd()*430,20+rnd()*60,6+rnd()*14,0,0,7);x.fill();}
+    return new THREE.CanvasTexture(c);
+  }
+  function init(cv){
+    canvas=cv;
+    renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});
+    renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+    scene=new THREE.Scene();
+    cam=new THREE.PerspectiveCamera(40,1,.1,100);cam.position.z=6;
+    earth=new THREE.Mesh(new THREE.SphereGeometry(2,64,64),new THREE.MeshPhongMaterial({map:earthTexture(),shininess:18}));
+    clouds=new THREE.Mesh(new THREE.SphereGeometry(2.04,48,48),new THREE.MeshPhongMaterial({map:cloudTexture(),transparent:true,depthWrite:false}));
+    const glow=new THREE.Mesh(new THREE.SphereGeometry(2.25,48,48),new THREE.ShaderMaterial({
+      transparent:true,side:THREE.BackSide,blending:THREE.AdditiveBlending,
+      vertexShader:'varying vec3 n;void main(){n=normalize(normalMatrix*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      fragmentShader:'varying vec3 n;void main(){float i=pow(.72-dot(n,vec3(0,0,1.)),3.);gl_FragColor=vec4(.35,.7,1.,1.)*i*1.6;}'}));
+    scene.add(earth,clouds,glow);
+    scene.add(new THREE.AmbientLight(0x6688aa,.7));
+    const sun=new THREE.DirectionalLight(0xffffff,1.1);sun.position.set(5,2,5);scene.add(sun);
+    const p=[];for(let i=0;i<700;i++){const v=new THREE.Vector3(rnd()-.5,rnd()-.5,rnd()-.5).normalize().multiplyScalar(30+rnd()*20);p.push(v.x,v.y,v.z);}
+    const sg=new THREE.BufferGeometry();sg.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+    scene.add(new THREE.Points(sg,new THREE.PointsMaterial({color:0xffffff,size:.12})));
+    addEventListener('resize',resize);
+  }
+  function resize(){
+    if(!renderer)return;const w=canvas.clientWidth,h=canvas.clientHeight;
+    renderer.setSize(w,h,false);cam.aspect=w/h;
+    cam.updateProjectionMatrix();
+  }
+  function loop(){
+    if(!running)return;raf=requestAnimationFrame(loop);
+    earth.rotation.y+=.0018;clouds.rotation.y+=.0025;
+    renderer.render(scene,cam);
+  }
+  return{
+    start(cv){if(!renderer)init(cv);running=true;resize();const wide=cv.clientWidth>cv.clientHeight;cam.position.set(0,0,wide?9:10.5);
+      cam.position.x=0;cam.lookAt(0,0,0);earth.position.x=clouds.position.x=scene.children[2].position.x=wide?2.5:0;earth.position.y=clouds.position.y=scene.children[2].position.y=wide?0:1.6;
+      cancelAnimationFrame(raf);loop();},
+    stop(){running=false;cancelAnimationFrame(raf);}
+  };
+})();
+
+
+/* ====================================================================
+   JEU
+   ==================================================================== */
 /* ---------- Son : tout est synthétisé avec la Web Audio API (aucun fichier) ---------- */
 const Sound=(()=>{
   const AC=window.AudioContext||window.webkitAudioContext;
@@ -93,6 +496,60 @@ const Sound=(()=>{
   };
 })();
 
+
+/* ---------- Installation du jeu dans un conteneur ---------- */
+function mount(container,opts){
+  opts=opts||{};
+  const host=typeof container==='string'?document.querySelector(container):container;
+  if(!host)throw new Error('CleanThePlanet.mount : conteneur introuvable ('+container+')');
+  injectOnce('ctp-fonts',()=>{const l=document.createElement('link');l.rel='stylesheet';l.href=FONTS_URL;return l;});
+  injectOnce('ctp-style',()=>{const st=document.createElement('style');st.textContent=CSS;return st;});
+  const root=document.createElement('div');root.className='ctp';root.innerHTML=HTML;host.appendChild(root);
+  const hooks={
+    onLevelComplete:opts.onLevelComplete||DEFI_PRINCIPAL.onLevelComplete,
+    onGameComplete:opts.onGameComplete||DEFI_PRINCIPAL.onGameComplete
+  };
+  const videoUrl=opts.video!==undefined?opts.video:VIDEO_URL;
+  loadThree();                                        // préchargement discret de la 3D
+  const listeners=[];function on(t,ev,fn,o){t.addEventListener(ev,fn,o);listeners.push([t,ev,fn,o]);}
+  const $=s=>root.querySelector(s);
+  let raf=0,dead=false,startedAt=Date.now();
+
+// CLEAN THE PLANET - moteur de casse-briques réutilisable (4 niveaux + mur final)
+const cv=$('#cv'),ctx=cv.getContext('2d'),W=960,H=560;
+const DPR=Math.min(2,window.devicePixelRatio||1);
+cv.width=W*DPR;cv.height=H*DPR;                      // rendu net sur écrans HiDPI
+const screens=['home','how','game','video','final'];
+function show(id){screens.forEach(s=>$('#'+s).classList.toggle('on',s===id));
+  if(id==='final')startPlanet();else Planet3D.stop();
+  Sound.duck(id==='video');
+  if(id!=='video')stopVideo();}
+function startPlanet(){
+  loadThree().then(ok=>{if(dead||!$('#final').classList.contains('on'))return;
+    if(ok){try{Planet3D.start($('#c3d'));return;}catch(e){}}
+    $('#final').classList.add('no3d');});               // sans Three.js : planète CSS
+}
+/* ---------- Vidéo : emplacement animé ou vraie vidéo (voir VIDEO_URL) ---------- */
+function setupVideo(url){
+  if(!url)return;                                       // pas de vidéo : on garde l'emplacement animé
+  const slot=$('#videoSlot'),yt=url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{11})/);
+  if(yt){slot.innerHTML='<iframe src="https://www.youtube-nocookie.com/embed/'+yt[1]+'?rel=0" title="Vidéo : les dangers de la pollution" allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>';}
+  else{const v=document.createElement('video');v.src=url;v.controls=true;v.playsInline=true;v.preload='metadata';slot.innerHTML='';slot.appendChild(v);}
+}
+function stopVideo(){
+  const v=$('#videoSlot video');if(v&&!v.paused)v.pause();
+  const f=$('#videoSlot iframe');if(f&&$('#videoSlot').dataset.played){const src=f.src;f.src=src;}   // recharge = stop
+}
+function emit(name,detail){try{root.dispatchEvent(new CustomEvent(name,{detail,bubbles:true}));}catch(e){}}
+function levelDone(){
+  const info={level:li+1,name:LEVELS[li].name,livesLeft:lives};
+  try{hooks.onLevelComplete(info);}catch(e){console.error(e);}emit('ctp:levelcomplete',info);
+}
+function gameDone(){
+  const result={completed:true,durationSeconds:Math.round((Date.now()-startedAt)/1000)};
+  try{hooks.onGameComplete(result);}catch(e){console.error(e);}emit('ctp:complete',result);
+}
+
 /* ---------- Configuration des niveaux ---------- */
 const TRASH=['🧴','🥫','🛍️','💨','📦'];
 const SEATRASH=['🧴','🥫','🛍️','🕸️','📦'];
@@ -135,7 +592,7 @@ const rand=(a,b)=>a+Math.random()*(b-a);
 
 /* ---------- Mise en place d'un niveau ---------- */
 function loadLevel(i){
-  Sound.duck(false);
+  Sound.duck(false);if(i===0)startedAt=Date.now();
   li=i;const L=LEVELS[i];lives=5;bricks=[];state='ready';pause=false;parts=[];texts=[];combo=0;shake=0;drops=[];fx={wide:0,fire:0};paddle.w=120;
   const bw=(W-160)/L.cols,bh=56;
   for(let r=0;r<L.rows;r++)for(let c=0;c<L.cols;c++)
@@ -321,7 +778,7 @@ function comboText(x,y){
 /* ---------- Fin de niveau ---------- */
 function factHtml(L){return L.fact?'<div class="fact"><b>🌱 Le savais-tu ?</b><span>'+L.fact+'</span></div>':'';}
 function finishLevel(){
-  const L=LEVELS[li];state='done';if(L.mode!=='wall')Sound.win();
+  const L=LEVELS[li];state='done';if(L.mode!=='wall')Sound.win();levelDone();
   if(L.mode==='destroy'){
     pollution[L.env]=1;target=1;
     setTimeout(()=>showOverlay(L.end[0],L.end[1],'Continuer',()=>{hideOverlay();next();},factHtml(L)),1500);
@@ -331,7 +788,7 @@ function finishLevel(){
     setTimeout(()=>showOverlay(L.end[0],L.end[1],'Continuer',()=>{hideOverlay();next();},factHtml(L)),3200);
   }else{                            // mur : explosion puis planète 3D
     bricks.forEach(b=>{for(let i=0;i<4;i++)parts.push({x:b.x+Math.random()*b.w,y:b.y+Math.random()*b.h,vx:(Math.random()-.5)*14,vy:(Math.random()-.7)*12,life:1.4,decay:.02,g:.25,t:'sq',c:['#4caf50','#8d5a34','#8a8f96'][Math.floor(Math.random()*3)],s:6+Math.random()*10});});
-    Sound.boom();shake=16;fade=1;setTimeout(()=>show('final'),1600);
+    Sound.boom();shake=16;fade=1;setTimeout(()=>{if(dead)return;show('final');gameDone();},1600);
   }
 }
 function next(){ if(li===1)show('video'); else loadLevel(li+1); }
@@ -633,15 +1090,19 @@ function update(dt){
 }
 function frame(t){
   const dt=Math.min(2,(t-last)/16.67||1);last=t;time=t;
+  if(dead)return;
   if(!pause&&$('#game').classList.contains('on')){update(dt);draw();}
-  requestAnimationFrame(frame);
+  raf=requestAnimationFrame(frame);
 }
 
 /* ---------- Commandes ---------- */
-addEventListener('keydown',e=>{keys[e.key]=true;
-  if(e.code==='Space'){e.preventDefault();$('#ov').classList.contains('on')?(ovAction&&ovAction()):launch();}
+const gameOn=()=>$('#game').classList.contains('on');
+on(window,'keydown',e=>{keys[e.key]=true;if(!gameOn())return;
+  if(e.code==='Space'||e.key==='ArrowLeft'||e.key==='ArrowRight')e.preventDefault();
+  if(e.code==='Space'){$('#ov').classList.contains('on')?(ovAction&&ovAction()):launch();}
   if(e.key==='p'||e.key==='P')togglePause();});
-addEventListener('keyup',e=>keys[e.key]=false);
+on(window,'keyup',e=>keys[e.key]=false);
+on(window,'blur',()=>{keys={};});
 function pointer(cx){const r=cv.getBoundingClientRect();paddle.x=(cx-r.left)/r.width*W;}
 cv.addEventListener('mousemove',e=>pointer(e.clientX));
 cv.addEventListener('touchmove',e=>{e.preventDefault();pointer(e.touches[0].clientX);},{passive:false});
@@ -658,11 +1119,12 @@ function togglePause(){
 $('#hPause').onclick=e=>{e.stopPropagation();togglePause();};
 
 /* ---------- Audio : déblocage au premier geste + bouton muet ---------- */
-['pointerdown','keydown','touchstart'].forEach(ev=>addEventListener(ev,()=>Sound.unlock(),{once:true,passive:true}));
+['pointerdown','keydown','touchstart'].forEach(ev=>on(root,ev,()=>Sound.unlock(),{once:true,passive:true}));
+on(window,'keydown',()=>{if(gameOn())Sound.unlock();});
 function refreshMute(){const m=Sound.muted,b=$('#btnMute');b.textContent=m?'🔇':'🔊';b.setAttribute('aria-pressed',m);b.title=m?'Activer le son (M)':'Couper le son (M)';}
 $('#btnMute').onclick=e=>{e.stopPropagation();Sound.unlock();Sound.toggle();refreshMute();};
-addEventListener('keydown',e=>{if(e.key==='m'||e.key==='M'){Sound.toggle();refreshMute();}});
-document.querySelectorAll('.btn').forEach(b=>b.addEventListener('click',()=>Sound.click()));
+on(window,'keydown',e=>{if((e.key==='m'||e.key==='M')&&root.isConnected&&!/INPUT|TEXTAREA/.test((e.target||{}).tagName||'')){Sound.toggle();refreshMute();}});
+root.querySelectorAll('.btn').forEach(b=>b.addEventListener('click',()=>Sound.click()));
 refreshMute();
 
 /* ---------- Navigation ---------- */
@@ -672,4 +1134,27 @@ $('#btnStart').onclick=()=>loadLevel(0);
 $('#btnVideoNext').onclick=()=>loadLevel(2);
 $('#btnReplay').onclick=()=>{pollution={land:0,sea:0};loadLevel(0);};
 $('#btnHome').onclick=()=>show('home');
-requestAnimationFrame(frame);
+$('#videoSlot').addEventListener('pointerdown',()=>{$('#videoSlot').dataset.played='1';});
+setupVideo(videoUrl);
+raf=requestAnimationFrame(frame);
+
+/* ---------- API publique de cette instance ---------- */
+const api={
+  root,
+  show,                                   // show('home'|'how'|'game'|'video'|'final')
+  start(){loadLevel(0);},                 // lance directement le niveau 1
+  destroy(){dead=true;cancelAnimationFrame(raf);Planet3D.stop();
+    listeners.forEach(([t,ev,fn,o])=>t.removeEventListener(ev,fn,o));root.remove();},
+  debug:{                                 // aides pour tester rapidement
+    loadLevel,
+    winLevel(){bricks.forEach(b=>{if(b.alive)kill(b,b.x+b.w/2,b.y+b.h/2);});},
+    bonus(k){applyBonus({x:paddle.x,k});},
+    autoplay(on){clearInterval(api._ap);if(on)api._ap=setInterval(()=>{if(balls[0])paddle.x=balls[0].x+8;},5);},
+    get state(){return{level:li+1,lives,left,state,balls:balls.length,pollution:+pd.toFixed(2),fx:{...fx}};}
+  }
+};
+return api;
+}
+
+window.CleanThePlanet={mount,version:'2.0'};
+})();

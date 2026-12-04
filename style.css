@@ -48,6 +48,8 @@ body::after{width:50vw;height:40vw;right:-12vw;bottom:-14vw;background:radial-gr
  background:var(--glass);box-shadow:0 0 0 1.5px var(--line) inset;backdrop-filter:blur(6px);transition:transform .15s,box-shadow .2s}
 .round:hover{transform:scale(1.08);box-shadow:0 0 0 1.5px var(--leaf) inset}
 
+.mute{position:fixed;top:16px;right:16px;z-index:20}
+
 /* accueil */
 #home{gap:6vw;flex-wrap:wrap}
 .hero{max-width:480px;position:relative}

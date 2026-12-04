@@ -5,20 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Clean the Planet</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div class="stars"></div>
 
 <!-- PAGE 1 : ACCUEIL -->
 <section id="home" class="screen on">
   <div class="hero">
+    <span class="tag">🌍 Jeu éducatif</span>
     <h1>CLEAN THE<br><span>PLANET</span></h1>
     <p>Un casse-briques pour comprendre ce que nos gestes font à notre planète.</p>
     <button class="btn" id="btnPlay">▶ Jouer</button>
     <button class="btn ghost" id="btnHow">📖 Comment jouer ?</button>
   </div>
-  <div class="earth"></div>
+  <div class="earthWrap"><div class="orbiter"></div><div class="earth"></div></div>
 </section>
 
 <!-- PAGE 2 : COMMENT JOUER -->
@@ -45,7 +47,7 @@
     <span id="hLevel">Niveau 1</span>
     <span id="hLives"></span>
     <div class="gauge"><i id="hBar"></i></div>
-    <button id="hPause" class="round">⏸</button>
+    <button id="hPause" class="round" aria-label="Pause">⏸</button>
   </div>
   <canvas id="cv" width="960" height="560"></canvas>
   <div id="ov" class="overlay"></div>

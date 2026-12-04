@@ -58,8 +58,8 @@ const Planet3D=(()=>{
     renderer.render(scene,cam);
   }
   return{
-    start(cv){if(!renderer)init(cv);running=true;resize();cam.position.set(0,0,6);
-      cam.position.x=0;cam.lookAt(0,0,0);earth.position.x=clouds.position.x=scene.children[2].position.x=innerWidth>innerHeight?1.8:0;
+    start(cv){if(!renderer)init(cv);running=true;resize();cam.position.set(0,0,innerWidth>innerHeight?7.4:8.5);
+      cam.position.x=0;cam.lookAt(0,0,0);earth.position.x=clouds.position.x=scene.children[2].position.x=innerWidth>innerHeight?2.1:0;
       cancelAnimationFrame(raf);loop();},
     stop(){running=false;cancelAnimationFrame(raf);}
   };

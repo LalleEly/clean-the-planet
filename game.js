@@ -98,13 +98,17 @@ const TRASH=['🧴','🥫','🛍️','💨','📦'];
 const SEATRASH=['🧴','🥫','🛍️','🕸️','📦'];
 const LEVELS=[
  {name:'Niveau 1',env:'land',mode:'destroy',items:['🌲','🌳','🦌','🐻','🦊','🐧','🌴'],cols:7,rows:3,balls:TRASH,speed:5.6,
-  end:['Regarde ce qu\'il reste…','Les déchets ont recouvert la Terre. Les forêts ont disparu.']},
+  end:['Regarde ce qu\'il reste…','Les déchets ont recouvert la Terre. Les forêts ont disparu.'],
+  fact:'Le plastique abandonné dans la nature ne disparaît pas : il se fragmente en microplastiques qui restent très longtemps dans les sols et dans l\'eau.'},
  {name:'Niveau 2',env:'sea',mode:'destroy',items:['🐟','🐢','🐬','🪸','🪼','⭐','🦀'],cols:7,rows:3,balls:SEATRASH,speed:5.9,
-  end:['Regarde ce qu\'il reste…','Les déchets ont étouffé l\'océan. La vie marine a disparu.']},
+  end:['Regarde ce qu\'il reste…','Les déchets ont étouffé l\'océan. La vie marine a disparu.'],
+  fact:'Les tortues marines peuvent confondre un sac plastique avec une méduse, leur nourriture, et s\'étouffer en l\'avalant.'},
  {name:'Niveau 3',env:'land',mode:'clean',items:['🧴','🥫','🛍️','🛞','📦'],cols:7,rows:3,speed:6.2,
-  end:['La Terre respire à nouveau !','Chaque déchet ramassé compte.']},
+  end:['La Terre respire à nouveau !','Chaque déchet ramassé compte.'],
+  fact:'Trier ses déchets permet de recycler des matériaux comme le verre, le métal ou le papier, et d\'économiser des ressources naturelles.'},
  {name:'Niveau 4',env:'sea',mode:'clean',items:['🧴','🛍️','🥫','🕸️','🛞','📦'],cols:7,rows:3,speed:6.4,
-  end:['L\'océan est vivant !','L\'eau est claire, les coraux ont retrouvé leurs couleurs.']},
+  end:['L\'océan est vivant !','L\'eau est claire, les coraux ont retrouvé leurs couleurs.'],
+  fact:'Une grande partie des déchets retrouvés en mer vient de la terre : le vent, la pluie et les rivières les emportent jusqu\'à l\'océan.'},
  {name:'Le dernier mur',env:'wall',mode:'wall',cols:8,rows:3,speed:6.6}
 ];
 
@@ -115,6 +119,14 @@ let balls=[];                                   // plusieurs balles possibles (b
 let pollution={land:0,sea:0},pd=0,target=0,keys={},last=0,fade=0;
 /* effets visuels */
 let parts=[],texts=[],shake=0,combo=0,intro=0,time=0;
+/* bonus : capsules qui tombent + effets temporaires (en frames à 60 i/s) */
+let drops=[],fx={wide:0,fire:0};
+const BONUS={
+  multi:{label:'Multi-balles !',icon:'✦×3',c1:'#7cc8ff',c2:'#2b6fd6'},
+  wide :{label:'Raquette large !',icon:'⟷',c1:'#7ff0b0',c2:'#17a35e'},
+  fire :{label:'Balle de feu !',icon:'🔥',c1:'#ffc46b',c2:'#e8590c'}
+};
+const BONUS_CHANCE=.16,WIDE_TIME=60*12,FIRE_TIME=60*8;
 
 function lerp(a,b,t){return a+(b-a)*t}
 function mix(c1,c2,t){const p=c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16));
@@ -124,7 +136,7 @@ const rand=(a,b)=>a+Math.random()*(b-a);
 /* ---------- Mise en place d'un niveau ---------- */
 function loadLevel(i){
   Sound.duck(false);
-  li=i;const L=LEVELS[i];lives=5;bricks=[];state='ready';pause=false;parts=[];texts=[];combo=0;shake=0;
+  li=i;const L=LEVELS[i];lives=5;bricks=[];state='ready';pause=false;parts=[];texts=[];combo=0;shake=0;drops=[];fx={wide:0,fire:0};paddle.w=120;
   const bw=(W-160)/L.cols,bh=56;
   for(let r=0;r<L.rows;r++)for(let c=0;c<L.cols;c++)
     bricks.push({x:80+c*bw,y:70+r*(bh+8),w:bw-8,h:bh,alive:true,dying:-1,cracks:null,
@@ -144,7 +156,7 @@ function loadLevel(i){
   show('game');
 }
 function newBall(){return{x:paddle.x,y:paddle.y-11-paddle.h/2,vx:0,vy:0,r:11,e:ballLook(),trail:[],spin:0};}
-function resetBall(){paddle.x=W/2;balls=[newBall()];state='ready';combo=0;}
+function resetBall(){paddle.x=W/2;balls=[newBall()];state='ready';combo=0;drops=[];fx.fire=0;fx.wide=0;}
 function ballLook(){const b=LEVELS[li].balls;return b?b[Math.floor(Math.random()*b.length)]:'♻️';}
 function launch(){
   if(state!=='ready'||pause)return;
@@ -174,9 +186,13 @@ function step(dt){
   paddle.x=Math.max(paddle.w/2,Math.min(W-paddle.w/2,paddle.x));
   paddle.squash=Math.max(0,paddle.squash-.08*dt);
   pd+=(target-pd)*.04*dt;
+  paddle.w+=((fx.wide>0?184:120)-paddle.w)*.15*dt;
   if(state==='ready'){const b=balls[0];b.x=paddle.x;b.y=paddle.y-b.r-paddle.h/2;b.trail.length=0;return;}
   if(state!=='play')return;
-  for(const b of balls)moveBall(b,dt,L);
+  for(const b of balls){b.fire=fx.fire>0;moveBall(b,dt,L);}
+  updateDrops(dt);
+  if(fx.wide>0&&(fx.wide-=dt)<=0)Sound.bonusOff();
+  if(fx.fire>0&&(fx.fire-=dt)<=0)Sound.bonusOff();
   // chute : on retire les balles perdues
   balls=balls.filter(b=>b.y<=H+20);
   if(!balls.length){
@@ -210,12 +226,46 @@ function moveBall(ball,dt,L){
       const cx=Math.max(b.x,Math.min(ball.x,b.x+b.w)),cy=Math.max(b.y,Math.min(ball.y,b.y+b.h));
       const dx=ball.x-cx,dy=ball.y-cy;
       if(dx*dx+dy*dy<ball.r*ball.r){
-        if(Math.abs(dx)>Math.abs(dy))ball.vx=dx>0?Math.abs(ball.vx):-Math.abs(ball.vx);
-        else ball.vy=dy>0?Math.abs(ball.vy):-Math.abs(ball.vy);
-        kill(b,cx,cy);break;
+        if(!ball.fire){                         // la balle de feu traverse les briques
+          if(Math.abs(dx)>Math.abs(dy))ball.vx=dx>0?Math.abs(ball.vx):-Math.abs(ball.vx);
+          else ball.vy=dy>0?Math.abs(ball.vy):-Math.abs(ball.vy);
+        }
+        kill(b,cx,cy);if(!ball.fire)break;
       }
     }
   }
+}
+function updateDrops(dt){
+  for(const d of drops){d.y+=2.4*dt;d.t+=dt;
+    if(d.y>paddle.y-paddle.h/2-10&&d.y<paddle.y+paddle.h&&Math.abs(d.x-paddle.x)<paddle.w/2+22){d.got=true;applyBonus(d);}}
+  drops=drops.filter(d=>!d.got&&d.y<H+30);
+}
+function applyBonus(d){
+  const B=BONUS[d.k];Sound.bonus();paddle.squash=1;
+  texts.push({x:d.x,y:paddle.y-40,t:B.label,sub:'',life:1,s:1,c:B.c1});
+  for(let i=0;i<24;i++){const a=i/24*Math.PI*2;parts.push({x:d.x,y:paddle.y-10,vx:Math.cos(a)*rand(2,4),vy:Math.sin(a)*rand(2,4),life:1,decay:.035,c:i%2?B.c1:'#ffffff',s:rand(2,3.5),g:0,t:'glow'});}
+  if(d.k==='wide')fx.wide=WIDE_TIME;
+  if(d.k==='fire')fx.fire=FIRE_TIME;
+  if(d.k==='multi'){const src=balls[0]||newBall();const sp=Math.max(LEVELS[li].speed,Math.hypot(src.vx,src.vy));
+    for(const da of [-.45,.45]){const a=Math.atan2(src.vy||-1,src.vx)+da,nb=newBall();
+      nb.x=src.x;nb.y=src.y;nb.e=src.e;nb.vx=Math.cos(a)*sp;nb.vy=-Math.abs(Math.sin(a)*sp);balls.push(nb);}}
+}
+function drawDrops(){
+  for(const d of drops){const B=BONUS[d.k],w=58,h=24,x=d.x-w/2,y=d.y-h/2+Math.sin(d.t*.15)*1.5;
+    ctx.save();ctx.shadowColor=B.c1;ctx.shadowBlur=16;
+    const g=ctx.createLinearGradient(0,y,0,y+h);g.addColorStop(0,B.c1);g.addColorStop(1,B.c2);ctx.fillStyle=g;rr(ctx,x,y,w,h,h/2);ctx.fill();ctx.restore();
+    ctx.fillStyle='rgba(255,255,255,.45)';rr(ctx,x+5,y+2,w-10,h*.35,6);ctx.fill();
+    ctx.strokeStyle='rgba(255,255,255,.8)';ctx.lineWidth=1.5;rr(ctx,x,y,w,h,h/2);ctx.stroke();
+    ctx.font='900 15px Nunito, '+EMOJI_FONT;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#fff';
+    ctx.strokeStyle='rgba(0,0,0,.35)';ctx.lineWidth=3;ctx.strokeText(B.icon,d.x,y+h/2+1);ctx.fillText(B.icon,d.x,y+h/2+1);}
+}
+function drawEffects(){       // jauges des bonus actifs, en bas à gauche
+  let y=H-22;
+  for(const [k,max] of [['wide',WIDE_TIME],['fire',FIRE_TIME]]){if(fx[k]<=0)continue;const B=BONUS[k];
+    ctx.fillStyle='rgba(0,0,0,.4)';rr(ctx,14,y-10,120,20,10);ctx.fill();
+    ctx.fillStyle=B.c2;rr(ctx,14,y-10,120*fx[k]/max,20,10);ctx.fill();
+    ctx.font='800 12px Nunito, '+EMOJI_FONT;ctx.fillStyle='#fff';ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText(B.icon+' '+B.label.replace(' !',''),22,y+1);
+    y-=26;}
 }
 function wallHit(b){Sound.wall();for(let i=0;i<3;i++)parts.push({x:b.x,y:b.y,vx:rand(-1.5,1.5),vy:rand(-1.5,1.5),life:.7,decay:.05,c:'#ffffff',s:2,g:0,t:'dot'});}
 function flashHud(){const h=$('#hLives');h.classList.remove('hit');void h.offsetWidth;h.classList.add('hit');}
@@ -225,9 +275,14 @@ function kill(b,ix,iy){
   b.alive=false;b.dying=0;left--;Sound.crack();
   b.ix=ix;b.iy=iy;b.cracks=makeCracks(b,ix,iy);
   combo++;shake=Math.max(shake,3+Math.min(combo,6)*.5);
+  if(left>0&&drops.length<2&&Math.random()<BONUS_CHANCE){const k=Object.keys(BONUS);drops.push({x:b.x+b.w/2,y:b.y+b.h/2,k:k[Math.floor(Math.random()*k.length)],t:0});}
   if(combo>=2)comboText(b.x+b.w/2,b.y+b.h/2);
   const L=LEVELS[li];
   if(L.mode==='destroy')target=1-left/total;
+  // la Terre devient plus propre à chaque déchet ramassé
+  if(L.mode==='clean'){target=left/total;
+    parts.push({x:b.x+b.w/2,y:b.y+b.h/2,vx:0,vy:-1.4,life:1,decay:.018,g:0,t:'emoji',e:'🌱',rot:0,vr:0});
+    const e=$('#hEarth');e.classList.remove('heal');void e.offsetWidth;e.classList.add('heal');}
   updateHud();
   if(left===0)finishLevel();
 }
@@ -259,19 +314,21 @@ function shatter(b){
 }
 const COMBO_WORDS={3:'Super !',5:'Génial !',8:'Incroyable !',12:'Légendaire !'};
 function comboText(x,y){
-  texts.push({x,y,t:'Combo x'+combo,sub:COMBO_WORDS[combo]||'',life:1,s:1+Math.min(combo,10)*.06});
+  texts=texts.filter(t=>!t.combo);   // un seul texte de combo à la fois
+  texts.push({x,y,t:'Combo x'+combo,sub:COMBO_WORDS[combo]||'',life:1,s:1+Math.min(combo,10)*.06,combo:true});
 }
 
 /* ---------- Fin de niveau ---------- */
+function factHtml(L){return L.fact?'<div class="fact"><b>🌱 Le savais-tu ?</b><span>'+L.fact+'</span></div>':'';}
 function finishLevel(){
   const L=LEVELS[li];state='done';if(L.mode!=='wall')Sound.win();
   if(L.mode==='destroy'){
     pollution[L.env]=1;target=1;
-    setTimeout(()=>showOverlay(L.end[0],L.end[1],'Continuer',()=>{hideOverlay();next();}),1500);
+    setTimeout(()=>showOverlay(L.end[0],L.end[1],'Continuer',()=>{hideOverlay();next();},factHtml(L)),1500);
   }else if(L.mode==='clean'){
     target=0;pollution[L.env]=0;      // animation de restauration
     for(let i=0;i<60;i++)parts.push({x:rand(0,W),y:rand(H*.3,H),vx:rand(-.4,.4),vy:rand(-1.6,-.5),life:1,decay:rand(.006,.012),c:i%2?'#c8ffb0':'#fff7b0',s:rand(2,4),g:-.005,t:'glow'});
-    setTimeout(()=>showOverlay(L.end[0],L.end[1],'Continuer',()=>{hideOverlay();next();}),3200);
+    setTimeout(()=>showOverlay(L.end[0],L.end[1],'Continuer',()=>{hideOverlay();next();},factHtml(L)),3200);
   }else{                            // mur : explosion puis planète 3D
     bricks.forEach(b=>{for(let i=0;i<4;i++)parts.push({x:b.x+Math.random()*b.w,y:b.y+Math.random()*b.h,vx:(Math.random()-.5)*14,vy:(Math.random()-.7)*12,life:1.4,decay:.02,g:.25,t:'sq',c:['#4caf50','#8d5a34','#8a8f96'][Math.floor(Math.random()*3)],s:6+Math.random()*10});});
     Sound.boom();shake=16;fade=1;setTimeout(()=>show('final'),1600);
@@ -529,7 +586,7 @@ function drawTexts(){
     const a=Math.min(1,t.life*2),pop=1+Math.max(0,(t.life-.85))*4;
     ctx.save();ctx.globalAlpha=a;ctx.translate(t.x,t.y);ctx.scale(t.s*pop,t.s*pop);
     ctx.font='900 26px Nunito, sans-serif';ctx.lineWidth=6;ctx.strokeStyle='rgba(10,30,20,.75)';ctx.strokeText(t.t,0,0);
-    ctx.fillStyle='#fff36b';ctx.fillText(t.t,0,0);
+    ctx.fillStyle=t.c||'#fff36b';ctx.fillText(t.t,0,0);
     if(t.sub){ctx.font='900 16px Nunito, sans-serif';ctx.lineWidth=5;ctx.strokeText(t.sub,0,22);ctx.fillStyle='#ffffff';ctx.fillText(t.sub,0,22);}
     ctx.restore();
   }
@@ -540,12 +597,27 @@ function draw(){
   if(shake>.2)ctx.translate(rand(-shake,shake),rand(-shake,shake));   // secousse légère
   if(L.env==='land')bgLand(pd);else if(L.env==='sea')bgSea(pd);else bgWall();
   bricks.forEach(b=>(b.alive||b.dying>=0)&&drawBrickAnimated(b,L));
-  drawPaddle();
+  drawDrops();drawPaddle();
   if(state!=='done'||L.mode!=='wall')balls.forEach(b=>drawBall(b,L));
   drawParts();drawTexts();
   ctx.drawImage(vignette(),0,0,W,H);
+  drawEffects();drawMiniEarth();
   if(intro>0){ctx.fillStyle='rgba(5,12,20,'+intro+')';ctx.fillRect(-20,-20,W+40,H+40);}
   if(fade>0){ctx.fillStyle='rgba(255,255,255,'+Math.max(0,fade-.4)+')';ctx.fillRect(-20,-20,W+40,H+40);}
+}
+const mini=$('#hEarth'),mctx=mini.getContext('2d');let miniP=-1;
+function drawMiniEarth(){
+  const L=LEVELS[li],p=L.env==='wall'?0:pd;if(Math.abs(p-miniP)<.004)return;miniP=p;
+  const S=mini.width=mini.height=Math.round(38*DPR),c=mctx,r=S/2-2;c.clearRect(0,0,S,S);
+  c.save();c.beginPath();c.arc(S/2,S/2,r,0,7);c.clip();
+  c.fillStyle=mix('#2a8fd6','#4b5040',p);c.fillRect(0,0,S,S);
+  c.fillStyle=mix('#52c35a','#8a6a3c',p);
+  for(const [x,y,w,h] of [[.3,.32,.22,.14],[.62,.55,.2,.2],[.4,.72,.15,.1],[.75,.28,.1,.08]]){c.beginPath();c.ellipse(x*S,y*S,w*S,h*S,.4,0,7);c.fill();}
+  c.fillStyle='rgba(70,58,44,'+(p*.45)+')';c.fillRect(0,0,S,S);
+  const g=c.createRadialGradient(S*.35,S*.3,1,S/2,S/2,r);g.addColorStop(0,'rgba(255,255,255,.35)');g.addColorStop(.6,'rgba(255,255,255,0)');g.addColorStop(1,'rgba(0,0,30,.45)');
+  c.fillStyle=g;c.fillRect(0,0,S,S);c.restore();
+  mini.style.filter='drop-shadow(0 0 '+(8*(1-p))+'px rgba(76,201,240,.9))';
+  mini.title='État de la planète : '+(p<.15?'propre':p<.6?'abîmée':'très polluée');
 }
 function update(dt){
   step(dt);

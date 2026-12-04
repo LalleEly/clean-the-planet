@@ -124,6 +124,15 @@ body::after{width:50vw;height:40vw;right:-12vw;bottom:-14vw;background:radial-gr
 .overlay h2{font:700 clamp(2rem,5vw,3rem) var(--disp);margin-bottom:10px;text-shadow:0 4px 24px #000a}
 .overlay p{max-width:540px;margin-bottom:16px;font-size:1.15rem;font-weight:700;color:#d6ece2;line-height:1.5}
 
+/* le savais-tu ? */
+.fact{display:flex;flex-direction:column;gap:4px;text-align:left;max-width:520px;margin:2px 0 18px;padding:14px 18px;border-radius:16px;
+ background:linear-gradient(135deg,#3ddc8422,#4cc9f018);box-shadow:0 0 0 1px #3ddc8455 inset;font-weight:700;line-height:1.45;color:#e4f7ec;text-shadow:none}
+.fact b{font:600 .85rem var(--disp);letter-spacing:1px;text-transform:uppercase;color:var(--leaf)}
+.finalText .fact{font-size:1rem}
+#hEarth{width:38px;height:38px;flex:none;border-radius:50%;transition:filter .4s}
+#hEarth.heal{animation:heal .6s cubic-bezier(.2,.8,.2,1)}
+@keyframes heal{40%{transform:scale(1.25)}}
+
 /* cœurs */
 .hrt{display:inline-block;width:20px;height:18px;margin-right:4px;background:linear-gradient(180deg,#ff8fa3,#ff3d5e 60%,#d81e45);
  clip-path:path('M10 18 1.5 9.5C-1 7 0 2 4.5 1.2 7 .8 9 2.5 10 4c1-1.5 3-3.2 5.5-2.8C20 2 21 7 18.5 9.5Z');filter:drop-shadow(0 0 4px #ff3d5e);animation:beat 1.6s ease-in-out infinite}
